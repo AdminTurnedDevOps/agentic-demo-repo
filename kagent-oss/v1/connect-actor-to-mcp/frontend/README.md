@@ -109,7 +109,12 @@ The router's NetworkPolicy already admits any source on port 443, so the fronten
 
 ## 4. Restrict who can call the frontend
 
-Any client of the router on the allowlist can reach every Actor, so the frontend is the only access control in front of the MCP server. Agent Actors reach it through `atenet-egress`, so admit only that:
+Any client of the router on the allowlist can reach every Actor, so the frontend is the only access control in front of the MCP server. Two callers need access:
+
+- Agent Actors, which reach it through `atenet-egress`.
+- The kagent controller, which calls the URL directly from its own pod to discover tools for `status.discoveredTools` and the UI.
+
+Admit only those two:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -131,12 +136,22 @@ spec:
       podSelector:
         matchLabels:
           app: atenet-egress
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kagent
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: kagent
+          app.kubernetes.io/component: controller
     ports:
     - protocol: TCP
       port: 8080
 ```
 
-To check which agent is calling, set `actorJwt` on the `RemoteMCPServer`, for example `audiences: ["mcp-frontend"]`. `atenet-egress` then attaches a JWT that identifies the calling Agent Actor. The frontend can verify it against `https://idp.ate-system.svc/openid/v1/jwks`. `actorJwt` can't be combined with an `Authorization` header in `headersFrom`.
+To check which agent is calling, set `actorJwt` on the `RemoteMCPServer`, for example `audiences: ["mcp-frontend"]`. `atenet-egress` then attaches a JWT that identifies the calling Agent Actor. The frontend can verify it against `https://idp.ate-system.svc/openid/v1/jwks`. Two side effects:
+
+- `actorJwt` can't be combined with an `Authorization` header in `headersFrom`.
+- The controller can't get an actor JWT, so with `actorJwt` set it doesn't discover tools. Tools are discovered inside the Agent's Actor at run time instead, and `status.discoveredTools` stays empty.
 
 ## 5. Point the RemoteMCPServer at the frontend
 
@@ -148,7 +163,9 @@ kubectl -n kagent get rmcps lab-mcp
 kubectl -n kagent get rmcps lab-mcp -o jsonpath='{.status.discoveredTools[*].name}'
 ```
 
-`discoveredTools` should list `add`, `echo`, `get_count`, `increment`, and `server_info`. The controller's tool discovery goes through the frontend too, so this also confirms the whole path.
+`discoveredTools` should list `add`, `echo`, `get_count`, `increment`, and `server_info`. This confirms the frontend, router, and MCP Actor path from the controller. The Agent's own path, through `atenet-egress`, is confirmed only when the Agent calls a tool in a conversation.
+
+Don't set `headersFrom` on this `RemoteMCPServer`. testmcp needs no auth, and the controller reads every `headersFrom` Secret itself. A missing Secret fails discovery with `failed to resolve RemoteMCPServer headers`.
 
 ## Troubleshooting
 
