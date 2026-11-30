@@ -1,0 +1,16 @@
+# Send evaluation results to the Collector as gen_ai.evaluation.result log events,
+# so scores land in Loki next to the agent traces in Tempo.
+env:
+  - name: AGENTEVALS_EVALUATION_EVENTS
+    value: "true"
+  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: http://otel-collector.telemetry.svc.cluster.local:4318
+  - name: OTEL_SERVICE_NAME
+    value: agentevals
+
+# Key for the LLM judge (OPENAI_API_KEY), used by the LLM-backed metrics such as
+# final_response_match_v2. Pick openai/gpt-4o as the Judge Model in the UI.
+# Create the Secret first; see "agentevals" in install-stack.md.
+envFrom:
+  - secretRef:
+      name: agentevals-judge

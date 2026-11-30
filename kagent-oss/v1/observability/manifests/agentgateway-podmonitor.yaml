@@ -1,0 +1,30 @@
+# Scrapes the two agentgateway instances inside Agent Substrate:
+#   atenet-router  - ingress: kagent controller -> actor traffic (port name gw-metrics)
+#   atenet-egress  - egress: actor -> LLM / MCP / internet traffic (port name stats)
+# Both serve Prometheus metrics on :15020/metrics. kube-prometheus-stack ignores the
+# prometheus.io/scrape annotation on the router, so this PodMonitor is required.
+# Substrate's ate-system-observability NetworkPolicy already allows ingress on both ports.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: agentgateway
+  namespace: telemetry
+spec:
+  namespaceSelector:
+    matchNames:
+      - ate-system
+  selector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - atenet-router
+          - atenet-egress
+  podMetricsEndpoints:
+    # Each pod only exposes one of these port names, so each pod is scraped once.
+    - port: gw-metrics
+      path: /metrics
+      interval: 15s
+    - port: stats
+      path: /metrics
+      interval: 15s

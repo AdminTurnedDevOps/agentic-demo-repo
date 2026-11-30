@@ -1,0 +1,150 @@
+config:
+  connectors:
+    signal_to_metrics:
+      spans:
+      - attributes:
+        - key: gen_ai.agent.name
+          optional: true
+        - key: gen_ai.request.model
+          optional: true
+        - key: error.type
+          optional: true
+        conditions:
+        - span.attributes["gen_ai.operation.name"] == "invoke_agent" and instrumentation_scope.name
+          != "github.com/kagent-dev/kagent/go/adk/pkg/a2a/server" and instrumentation_scope.name
+          != "kagent.core.a2a"
+        description: The duration of one agent invocation, derived from its span.
+        histogram:
+          buckets:
+          - 0.5
+          - 1
+          - 2
+          - 5
+          - 10
+          - 30
+          - 60
+          - 120
+          - 300
+          value: Seconds(span.end_time - span.start_time)
+        include_resource_attributes:
+        - key: service.name
+        - key: service.namespace
+          optional: true
+        - key: service.version
+          optional: true
+        - key: kagent.runtime
+          optional: true
+        - key: gen_ai.main_agent.id
+          optional: true
+        name: gen_ai.invoke_agent.duration
+        unit: s
+  exporters:
+    otlp_grpc/tempo:
+      endpoint: tempo.telemetry.svc.cluster.local:4317
+      tls:
+        insecure: true
+    otlp_http/loki:
+      endpoint: http://loki.telemetry.svc.cluster.local:3100/otlp
+    otlp_http/agentevals:
+      endpoint: http://agentevals.agentevals.svc.cluster.local:4318
+    prometheus:
+      endpoint: 0.0.0.0:8889
+      # The default (5m) drops a series five minutes after its last update, so each
+      # burst of agent turns starts a new series and rate()/increase() miss turns.
+      metric_expiration: 60m
+      resource_to_telemetry_conversion:
+        enabled: true
+  processors:
+    batch: {}
+    delta_to_cumulative: {}
+    # agentevals groups spans into sessions by gen_ai.conversation.id and falls back
+    # to the trace ID. Forward only agent runtime telemetry, so Substrate,
+    # agentgateway and controller background traces don't show up as sessions.
+    filter/agent_runtimes_only:
+      error_mode: ignore
+      traces:
+        span:
+        - resource.attributes["kagent.runtime"] == nil
+      logs:
+        log_record:
+        - resource.attributes["kagent.runtime"] == nil
+    # kagent writes a TaskStore RPC span per streamed chunk. agentevals keeps only
+    # the first 10,000 spans of a trace, so a long turn could lose its invoke_agent span.
+    filter/kagent_taskstore:
+      error_mode: ignore
+      traces:
+        span:
+        - IsMatch(span.attributes["rpc.method"], "^kagent\\.runtime\\.v1\\.TaskStoreService/")
+        - IsMatch(span.name, "^kagent\\.runtime\\.v1\\.TaskStoreService/")
+    transform/harness_native_genai:
+      error_mode: ignore
+      trace_statements:
+      - conditions:
+        - resource.attributes["kagent.genai.producer"] == "runtime" and not span.attributes["llm_request.context"]
+          == "standalone"
+        context: span
+        statements:
+        - delete_matching_keys(span.attributes, "^gen_ai\\.(operation\\.name|system|request\\.model|response\\.finish_reasons|usage\\..*)$")
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+  service:
+    pipelines:
+      logs:
+        exporters:
+        - otlp_http/loki
+        processors:
+        - batch
+        receivers:
+        - otlp
+      metrics:
+        exporters:
+        - prometheus
+        processors:
+        - delta_to_cumulative
+        - batch
+        receivers:
+        - otlp
+        - signal_to_metrics
+      traces:
+        exporters:
+        - signal_to_metrics
+        - otlp_grpc/tempo
+        processors:
+        - transform/harness_native_genai
+        - batch
+        receivers:
+        - otlp
+      # Agent turns for agentevals to score. agentevals sends its scores back
+      # as logs, which the logs pipeline above delivers to Loki.
+      traces/agentevals:
+        exporters:
+        - otlp_http/agentevals
+        processors:
+        - filter/agent_runtimes_only
+        - filter/kagent_taskstore
+        - batch
+        receivers:
+        - otlp
+      logs/agentevals:
+        exporters:
+        - otlp_http/agentevals
+        processors:
+        - filter/agent_runtimes_only
+        - batch
+        receivers:
+        - otlp
+fullnameOverride: otel-collector
+image:
+  repository: otel/opentelemetry-collector-contrib
+mode: deployment
+ports:
+  metrics-export:
+    containerPort: 8889
+    enabled: true
+    protocol: TCP
+    servicePort: 8889

@@ -1,0 +1,14 @@
+# Lets kube-prometheus-stack scrape the metrics the Collector's prometheus
+# exporter serves on port 8889 (named metrics-export in values/otel-collector.yaml).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: otel-collector
+  namespace: telemetry
+spec:
+  endpoints:
+    - interval: 15s
+      port: metrics-export
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: otel-collector

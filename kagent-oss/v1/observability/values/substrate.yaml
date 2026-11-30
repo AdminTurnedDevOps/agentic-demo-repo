@@ -1,0 +1,26 @@
+ateApi:
+  authorization:
+    bootstrapOwners:
+    - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+    - system:serviceaccount:ate-system:ate-client
+atenetRouter:
+  ingressAllowedSPIFFEIDs:
+  - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+credentialProvider:
+  namespacePolicies:
+  - allowedNamespaces:
+    - kagent
+    atespace: kagent
+otel:
+  endpoint: http://otel-collector.telemetry.svc.cluster.local:4317
+  traces:
+    samplingRatio: "1.0"
+postgres:
+  clientCertificates:
+    enabled: true
+# kagent rc3 and later set goldenEgressPolicy on every ActorTemplate it compiles.
+# Without the GoldenEgressPolicy gate, Substrate rejects those templates and
+# Agents report ActorTemplateRejected (InvalidArgument).
+preview:
+- PerTemplateSnapshotLocation
+- GoldenEgressPolicy

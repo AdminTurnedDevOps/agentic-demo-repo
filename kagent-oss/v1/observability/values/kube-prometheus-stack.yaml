@@ -1,0 +1,19 @@
+alertmanager:
+  enabled: false
+grafana:
+  additionalDataSources:
+  - name: Tempo
+    type: tempo
+    uid: tempo
+    # Tempo's HTTP API listens on 3200. Loki's is 3100.
+    url: http://tempo.telemetry.svc.cluster.local:3200
+  - name: Loki
+    type: loki
+    uid: loki
+    url: http://loki.telemetry.svc.cluster.local:3100
+nodeExporter:
+  enabled: false
+prometheus:
+  prometheusSpec:
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false

@@ -1,0 +1,67 @@
+# Two agents with the same prompt and tools, on different models, so agentevals can
+# answer "is the cheaper model good enough?". k8s-agent (gpt-4.1) is the golden run;
+# k8s-agent-mini (gpt-4.1-mini, the default ModelConfig) is scored against it.
+#
+# Both reuse the OpenAI key in the default-model-config Secret, run on the `kagent`
+# Harness, and only get read-only Kubernetes tools from kagent-tool-server.
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: gpt-41
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: gpt-4.1
+  apiKeySecret: default-model-config
+  apiKeySecretKey: OPENAI_API_KEY
+  stream: true
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: k8s-agent
+  namespace: kagent
+spec:
+  harnessRef:
+    name: kagent
+  template:
+    inline:
+      description: Read-only Kubernetes assistant on gpt-4.1 (golden run for agentevals).
+      modelConfig:
+        name: gpt-41
+      systemPrompt: You are a Kubernetes assistant. Use your tools to answer questions about the cluster. Keep answers short.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_get_resources
+              - k8s_describe_resource
+              - k8s_get_events
+              - k8s_get_pod_logs
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: k8s-agent-mini
+  namespace: kagent
+spec:
+  harnessRef:
+    name: kagent
+  template:
+    inline:
+      description: Read-only Kubernetes assistant on gpt-4.1-mini (scored against k8s-agent).
+      modelConfig:
+        name: default-model-config
+      systemPrompt: You are a Kubernetes assistant. Use your tools to answer questions about the cluster. Keep answers short.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: kagent-tool-server
+            tools:
+              - k8s_get_resources
+              - k8s_describe_resource
+              - k8s_get_events
+              - k8s_get_pod_logs
